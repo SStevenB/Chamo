@@ -21,6 +21,7 @@ public enum HotkeyEvent {
 public enum HotkeyAction: Equatable {
     case prepare        // Command+Shift went down: a question may follow in a moment
     case newQuestion
+    case toggleContext  // start collecting context pictures, or send the ones collected
     case toggleAnswer
     case showDetails
     case hideDetails
@@ -28,18 +29,20 @@ public enum HotkeyAction: Equatable {
 
 /// Pure state machine for the shortcuts, fed from the global event tap.
 ///  - Command + Shift + S  -> .newQuestion (hidden from the app in front, so it doesn't open "Save As")
+///  - Command + `          -> .toggleContext (also hidden from the app in front)
 ///  - Command + Shift pressed and released with nothing in between -> .toggleAnswer
 ///    (on release, so Command+Shift+S, Command+Shift+4 and the like don't trigger it)
 ///  - Command + Caps Lock held -> .showDetails, then .hideDetails as soon as either is let go
 public final class HotkeyLogic {
     public static let sKeyCode = 1
+    public static let backtickKeyCode = 50
 
     /// Longest time Command+Shift may be held and still count as a tap.
     public var tapWindow = 1.0
 
     private var armedAt: Double?      // Command+Shift are down, nothing else happened yet
     private var spoiled = false       // something else was pressed; wait until all modifiers are up
-    private var swallowingS = false
+    private var swallowing: Int?      // our own key that is still down: its repeats and release are hidden too
     private var held: Mods = []
     private var showing = false
 
@@ -53,14 +56,19 @@ public final class HotkeyLogic {
 
         case let .keyDown(code, mods, isRepeat):
             spoiled = true
-            guard code == Self.sKeyCode else { return (nil, false) }
-            if isRepeat { return (nil, swallowingS) }
-            swallowingS = mods == [.cmd, .shift]
-            return swallowingS ? (.newQuestion, true) : (nil, false)
+            if isRepeat { return (nil, swallowing == code) }
+            let action: HotkeyAction?
+            switch (code, mods) {
+            case (Self.sKeyCode, [.cmd, .shift]): action = .newQuestion
+            case (Self.backtickKeyCode, .cmd): action = .toggleContext
+            default: action = nil
+            }
+            if action != nil { swallowing = code } else if swallowing == code { swallowing = nil }
+            return (action, action != nil)
 
         case let .keyUp(code):
-            guard code == Self.sKeyCode, swallowingS else { return (nil, false) }
-            swallowingS = false
+            guard swallowing == code else { return (nil, false) }
+            swallowing = nil
             return (nil, true)
 
         case .capsLockChanged:

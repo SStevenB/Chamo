@@ -7,8 +7,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private enum State {
         case idle, thinking
+        case collecting          // context pictures, until Command+` sends them
         case answered(Prompts.Answer)
-        case failed(String)
+        case failed(String, title: String = "No answer")
     }
 
     private var statusItem: NSStatusItem!
@@ -21,7 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var cycleTimer: Timer?
     private var revealed = false { didSet { updateIcon() } }
     private var generation = 0               // ignores results from a question you've replaced
-    private var lastImage: QuestionImage?
+    private var lastImages: [QuestionImage] = []
+    private var pictures: [Task<QuestionImage, Error>] = [] { didSet { updateIcon(); refreshDropdown() } }
+    private static let maxPictures = 5
     private var lastTiming: String?
 
     private enum Explanation { case none, loading, done(String), failed(String) }
@@ -47,7 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkeys.onAction = { [weak self] action in
             switch action {
             case .prepare: Capture.prefetch()
-            case .newQuestion: self?.newQuestion()
+            case .newQuestion: self?.takePicture()
+            case .toggleContext: self?.toggleContext()
             case .toggleAnswer: self?.toggleAnswer()
             case .showDetails: self?.showDetails()
             case .hideDetails: self?.dropdown.orderOut(nil)
@@ -67,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch state {
         case .idle: icon = .idle
         case .thinking: icon = .thinking
+        case .collecting: icon = .collecting(pictures.count)
         case .failed: icon = .problem
         case .answered(.text): icon = revealed ? .text : .ready
         case .answered(.options(let all)):
@@ -111,35 +116,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Question and answer
 
-    private func newQuestion() {
+    /// Drops the current question and everything about it.
+    private func reset(to new: State) {
         generation += 1
-        let gen = generation
         runner.cancel()
         dropdown.orderOut(nil)
         explanation = .none
-        lastImage = nil
+        lastImages = []
+        pictures = []
         revealed = false            // every question starts hidden
-        state = .thinking
+        state = new
+    }
+
+    /// Command+Shift+S: a question of its own, or one more picture while collecting.
+    private func takePicture() {
+        guard case .collecting = state else {
+            reset(to: .thinking)
+            ask([capture(wholePage: false)])
+            return
+        }
+        guard pictures.count < Self.maxPictures else { NSSound.beep(); return }
+        let gen = generation
+        let picture = capture(wholePage: true)
+        pictures.append(picture)    // counts right away; the capture finishes in the background
+        Task { @MainActor in
+            do { _ = try await picture.value } catch {
+                guard gen == self.generation, case .collecting = self.state else { return }
+                self.reset(to: .failed(error.localizedDescription))
+            }
+        }
+    }
+
+    /// Command+`: start collecting, then send what was collected. With nothing collected it just stops.
+    private func toggleContext() {
+        guard case .collecting = state else { reset(to: .collecting); return }
+        let taken = pictures
+        reset(to: taken.isEmpty ? .idle : .thinking)
+        if !taken.isEmpty { ask(taken) }
+    }
+
+    private func capture(wholePage: Bool) -> Task<QuestionImage, Error> {
+        Task { @MainActor in
+            let shot = try await Capture.frontWindowScreenshot()
+            return try await Task.detached(priority: .userInitiated) { try QuestionImage.prepare(shot, wholePage: wholePage) }.value
+        }
+    }
+
+    private func ask(_ captures: [Task<QuestionImage, Error>]) {
+        let gen = generation
         let start = Date()
-        func ms(_ since: Date) -> Int { Int(Date().timeIntervalSince(since) * 1000) }
+        func ms() -> Int { Int(Date().timeIntervalSince(start) * 1000) }
 
         Task { @MainActor in
             do {
-                let shot = try await Capture.frontWindowScreenshot()
-                let captured = ms(start)
-                let image = try await Task.detached(priority: .userInitiated) { try QuestionImage.prepare(shot) }.value
+                var images: [QuestionImage] = []
+                for c in captures { images.append(try await c.value) }
                 guard gen == self.generation else { return }
-                let found = ms(start)
-                self.lastImage = image
-                let reply = try await self.runner.answer(jpeg: image.jpeg, model: self.model)
+                let ready = ms()
+                self.lastImages = images
+                let reply = try await self.runner.answer(jpegs: images.map(\.jpeg), model: self.model)
                 guard gen == self.generation else { return }
-                let total = ms(start)
-                self.lastTiming = "Last answer: \(total) ms (screenshot \(captured), find \(found - captured), Claude \(total - found))"
+                let total = ms()
+                self.lastTiming = "Last answer: \(total) ms (screenshot and crop \(ready), Claude \(total - ready))"
                 switch reply {
                 case .answer(let a):
                     self.state = .answered(a)
                     // Written answers are read in the dropdown, so have the explanation on its way already.
                     if case .text = a { self.explain() }
+                case .missing(let what): self.state = .failed(what + "\n\nPress ⌘ `, take a picture of it and of the question with ⇧ ⌘ S, then press ⌘ ` again.", title: "Something is missing")
                 case .noQuestion: self.state = .failed("No quiz question found")
                 case .unreadable: self.state = .failed("Claude's reply wasn't a usable answer")
                 }
@@ -182,7 +226,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch state {
         case .idle: return [.init(title: "Chamo", body: "Press ⇧ ⌘ S on a question first.")]
         case .thinking: return [.init(title: "Chamo", body: "Thinking…")]
-        case .failed(let why): return [.init(title: "No answer", body: why)]
+        case .failed(let why, let title): return [.init(title: title, body: why)]
+        case .collecting:
+            let n = pictures.count
+            return [.init(title: "Context pictures: \(n) of \(Self.maxPictures)",
+                          body: (n < Self.maxPictures ? "⇧ ⌘ S adds a picture.\n" : "") + (n == 0 ? "⌘ ` cancels." : "⌘ ` sends them as one question."))]
         case .answered(let a):
             let why: String
             switch explanation {
@@ -223,11 +271,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         var answered = false
         if case .answered = state { answered = true }
-        if case .failed(let why) = state {
-            item(String(why.prefix(120)), nil, enabled: false)
+        if case .failed(let why, let title) = state {
+            item(title + ": " + String(why.prefix { $0 != "\n" }.prefix(120)), nil, enabled: false)
             menu.addItem(.separator())
         }
-        item("New Question   ⇧ ⌘ S", #selector(menuNewQuestion))
+        if case .collecting = state {
+            let n = pictures.count
+            item("Add Picture (\(n) of \(Self.maxPictures) taken)   ⇧ ⌘ S", #selector(menuNewQuestion), enabled: n < Self.maxPictures)
+            item(n == 0 ? "Cancel Context Pictures   ⌘ `" : "Send as One Question   ⌘ `", #selector(menuContext))
+            if n > 0 { item("Discard Pictures", #selector(discardPictures)) }
+        } else {
+            item("New Question   ⇧ ⌘ S", #selector(menuNewQuestion))
+            item("Set Context Pictures   ⌘ `", #selector(menuContext))
+        }
         item("\(revealed ? "Hide" : "Reveal") Answer   ⌘ ⇧", #selector(menuToggle), enabled: answered)
         item("Keep Explanation Open   (or hold ⌘ Caps Lock)", #selector(menuDetails), enabled: answered)
         menu.addItem(.separator())
@@ -241,7 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sub.addItem(i)
         }
         item("Model", nil).submenu = sub
-        item("Show Last Image Sent to Claude", #selector(showLastImage), enabled: lastImage != nil)
+        item(lastImages.count > 1 ? "Show Last \(lastImages.count) Images Sent to Claude" : "Show Last Image Sent to Claude", #selector(showLastImages), enabled: !lastImages.isEmpty)
         if let lastTiming { item(lastTiming, nil, enabled: false) }
         menu.addItem(.separator())
 
@@ -255,8 +311,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func menuNewQuestion() {
         // Let the menu close first.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.newQuestion() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.takePicture() }
     }
+    @objc private func menuContext() { toggleContext() }
+    @objc private func discardPictures() { reset(to: .idle) }
     @objc private func menuDetails() { DispatchQueue.main.async { self.showDetails() } }
     @objc private func menuToggle() { toggleAnswer() }
     @objc private func pickModel(_ sender: NSMenuItem) { model = sender.representedObject as? String ?? ClaudeRunner.defaultModel }
@@ -264,16 +322,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openSR() { Permissions.requestScreenRecording(); Permissions.openScreenRecordingSettings() }
     @objc private func quit() { NSApp.terminate(nil) }
 
-    @objc private func showLastImage() {
-        guard let q = lastImage, let img = NSImage(data: q.jpeg) else { return }
-        let fit = min(1, 700 / img.size.width, 450 / img.size.height)
-        let view = NSImageView(frame: NSRect(x: 0, y: 0, width: img.size.width * fit, height: img.size.height * fit))
-        view.image = img
-        view.imageScaling = .scaleProportionallyUpOrDown
+    @objc private func showLastImages() {
+        let images = lastImages.compactMap { NSImage(data: $0.jpeg) }
+        guard !images.isEmpty else { return }
+        let views = images.map { img -> NSImageView in
+            let fit = min(1, 700 / img.size.width, 450 / img.size.height)
+            let v = NSImageView(frame: NSRect(x: 0, y: 0, width: img.size.width * fit, height: img.size.height * fit))
+            v.image = img
+            v.imageScaling = .scaleProportionallyUpOrDown
+            return v
+        }
         let alert = NSAlert()
-        alert.messageText = "Last image sent to Claude"
-        alert.informativeText = q.found ? "Cropped to the question." : "No question was recognized, so the whole window was sent."
-        alert.accessoryView = view
+        alert.messageText = views.count > 1 ? "Last \(views.count) images sent to Claude" : "Last image sent to Claude"
+        alert.informativeText = views.count > 1 ? "Sent together as one question, first picture at the top."
+            : lastImages[0].found ? "Cropped to the question." : "No question was recognized, so the whole window was sent."
+        if views.count == 1 { alert.accessoryView = views[0] } else {
+            // Stacked from top to bottom, scrolling.
+            let width = views.map(\.frame.width).max()!, height = views.map { $0.frame.height + 10 }.reduce(0, +)
+            let page = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+            var y = height
+            for v in views { y -= v.frame.height + 10; v.setFrameOrigin(NSPoint(x: 0, y: y)); page.addSubview(v) }
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: width, height: min(height, 450)))
+            scroll.documentView = page
+            scroll.hasVerticalScroller = true
+            scroll.drawsBackground = false
+            page.scroll(NSPoint(x: 0, y: height))
+            alert.accessoryView = scroll
+        }
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }

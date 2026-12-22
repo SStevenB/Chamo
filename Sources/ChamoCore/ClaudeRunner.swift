@@ -60,7 +60,7 @@ final class ClaudeSession {
 
     var isReady: Bool { q.sync { turn == 0 && !done && process.isRunning } }
 
-    func ask(_ message: String, jpeg: Data?, timeout: TimeInterval) async throws -> String {
+    func ask(_ message: String, jpegs: [Data], timeout: TimeInterval) async throws -> String {
         try await withCheckedThrowingContinuation { cont in
             q.async {
                 guard self.waiter == nil, !self.done, self.process.isRunning else {
@@ -70,7 +70,7 @@ final class ClaudeSession {
                 let turn = self.turn
                 dlog("ask: session age \(String(format: "%.2f", Date().timeIntervalSince(self.createdAt)))s")
                 self.waiter = cont
-                let event: [String: Any] = ["type": "user", "message": ["role": "user", "content": Self.content(message, jpeg)]]
+                let event: [String: Any] = ["type": "user", "message": ["role": "user", "content": Self.content(message, jpegs)]]
                 var line = (try? JSONSerialization.data(withJSONObject: event)) ?? Data()
                 line.append(0x0A)
                 do { try self.inPipe.fileHandleForWriting.write(contentsOf: line) } catch {
@@ -83,11 +83,14 @@ final class ClaudeSession {
         }
     }
 
-    private static func content(_ message: String, _ jpeg: Data?) -> [[String: Any]] {
-        let text: [String: Any] = ["type": "text", "text": message]
-        guard let jpeg else { return [text] }
-        return [["type": "image", "source": ["type": "base64", "media_type": "image/jpeg",
-                                             "data": jpeg.base64EncodedString()]], text]
+    private static func content(_ message: String, _ jpegs: [Data]) -> [[String: Any]] {
+        func text(_ s: String) -> [String: Any] { ["type": "text", "text": s] }
+        var out: [[String: Any]] = []
+        for (i, jpeg) in jpegs.enumerated() {
+            if jpegs.count > 1 { out.append(text("Picture \(i + 1):")) }
+            out.append(["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": jpeg.base64EncodedString()]])
+        }
+        return out + [text(message)]
     }
 
     func terminate() {
@@ -255,7 +258,7 @@ public final class ClaudeRunner {
     }
 
     /// Starts a new question in a fresh process and ends the previous one.
-    public func start(system: String, message: String, jpeg: Data? = nil, model: String,
+    public func start(system: String, message: String, jpegs: [Data] = [], model: String,
                       timeout: TimeInterval = 45) async throws -> String {
         let k = Self.key(model, system)
         let session: ClaudeSession = try q.sync {
@@ -273,13 +276,13 @@ public final class ClaudeRunner {
             // Top up after the answer, so starting a process doesn't compete with this request.
             q.async { if self.warmKey == k { self.refill(system: system, model: model) } }
         }
-        return try await session.ask(message, jpeg: jpeg, timeout: timeout)
+        return try await session.ask(message, jpegs: jpegs, timeout: timeout)
     }
 
     /// Another message about the current question.
     public func followUp(_ message: String, timeout: TimeInterval = 45) async throws -> String {
         guard let session = q.sync(execute: { current }) else { throw ClaudeError.cancelled }
-        return try await session.ask(message, jpeg: nil, timeout: timeout)
+        return try await session.ask(message, jpegs: [], timeout: timeout)
     }
 
     // MARK: private (on q)

@@ -3,6 +3,7 @@ import AppKit
 /// The menu bar icon in each of its states. Template images, so macOS colors them to match the menu bar.
 enum StatusIcon: Equatable {
     case idle, thinking, ready, problem
+    case collecting(Int)   // context pictures taken so far, 0 to 5
     case answer(Int)
     case text       // the answer is words, shown in the dropdown
     case pause      // between rounds when several answers cycle
@@ -28,6 +29,21 @@ enum StatusIcon: Equatable {
                 let tile = NSBezierPath(roundedRect: NSRect(x: 2.4, y: 2.4, width: 19.2, height: 19.2), xRadius: 5.2, yRadius: 5.2)
                 tile.lineWidth = 1.8
                 tile.stroke()
+            case .collecting(let n):
+                Self.viewfinder()
+                // A badge with the number of pictures, or a plus while there are none.
+                ctx.compositingOperation = .clear
+                NSBezierPath(ovalIn: NSRect(x: 9.6, y: 9.6, width: 16, height: 16)).fill()
+                ctx.compositingOperation = .sourceOver
+                NSBezierPath(ovalIn: NSRect(x: 11, y: 11, width: 13, height: 13)).fill()
+                if n == 0 {
+                    ctx.compositingOperation = .clear
+                    NSRect(x: 14.2, y: 16.6, width: 6.6, height: 1.8).fill(using: .clear)
+                    NSRect(x: 16.6, y: 14.2, width: 1.8, height: 6.6).fill(using: .clear)
+                    ctx.compositingOperation = .sourceOver
+                } else {
+                    Self.punch("\(n)", ctx, center: NSPoint(x: 17.5, y: 17.5), size: 11.5)
+                }
             case .idle, .thinking, .ready, .problem:
                 Self.eye(alpha: self == .thinking ? 0.45 : 1)
                 if self == .ready || self == .problem {
@@ -54,6 +70,7 @@ enum StatusIcon: Equatable {
         switch self {
         case .idle: return "Chamo"
         case .thinking: return "Chamo: thinking"
+        case .collecting(let n): return "Chamo: collecting context pictures, \(n) of 5"
         case .ready: return "Chamo: answer ready"
         case .problem: return "Chamo: no answer, open the menu for details"
         case .answer(let n): return "Chamo: option \(n)"
@@ -70,12 +87,23 @@ enum StatusIcon: Equatable {
         NSBezierPath(ovalIn: NSRect(x: 11.1, y: 6.7, width: 7, height: 7)).fill()
     }
 
-    private static func punch(_ s: String, _ ctx: NSGraphicsContext) {
+    /// Camera frame corners with the eye's pupil inside: taking pictures.
+    private static func viewfinder() {
+        let p = NSBezierPath()
+        p.lineWidth = 2.1; p.lineCapStyle = .round; p.lineJoinStyle = .round
+        for (x, y, dx, dy) in [(2.2, 2.2, 1.0, 1.0), (19.8, 2.2, -1.0, 1.0), (2.2, 19.8, 1.0, -1.0)] {
+            p.move(to: NSPoint(x: x, y: y + 5 * dy)); p.line(to: NSPoint(x: x, y: y)); p.line(to: NSPoint(x: x + 5 * dx, y: y))
+        }
+        p.stroke()
+        NSBezierPath(ovalIn: NSRect(x: 6.3, y: 6.3, width: 6.4, height: 6.4)).fill()
+    }
+
+    private static func punch(_ s: String, _ ctx: NSGraphicsContext, center: NSPoint = NSPoint(x: 12, y: 12), size pt: CGFloat = 17) {
         let a = NSAttributedString(string: s, attributes: [
-            .font: NSFont.systemFont(ofSize: 17, weight: .bold), .foregroundColor: NSColor.black])
+            .font: NSFont.systemFont(ofSize: pt, weight: .bold), .foregroundColor: NSColor.black])
         let size = a.size()
         ctx.cgContext.setBlendMode(.destinationOut)
-        a.draw(at: NSPoint(x: 12 - size.width / 2, y: 12 - size.height / 2))
+        a.draw(at: NSPoint(x: center.x - size.width / 2, y: center.y - size.height / 2))
         ctx.cgContext.setBlendMode(.normal)
     }
 }

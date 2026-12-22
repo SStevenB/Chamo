@@ -11,9 +11,12 @@ public struct QuestionImage {
 
     public static var maxSide: CGFloat = 1400
 
-    public static func prepare(_ window: CGImage) throws -> QuestionImage {
+    /// `wholePage` keeps everything below the browser bar: a context picture may hold only tables, so there is
+    /// no question to crop to, and cutting could lose the very thing it was taken for.
+    public static func prepare(_ window: CGImage, wholePage: Bool = false) throws -> QuestionImage {
         let full = CGRect(x: 0, y: 0, width: window.width, height: window.height)
-        let hit = Locator.locate(try OCR.recognize(window), imageSize: full.size)
+        let lines = try OCR.recognize(window)
+        let hit = wholePage ? Locator.page(lines, imageSize: full.size) : Locator.locate(lines, imageSize: full.size)
         let crop = (hit ?? full).intersection(full)
         guard let cut = window.cropping(to: crop), let data = encode(cut) else {
             throw ClaudeError.failed("couldn't prepare the screenshot")

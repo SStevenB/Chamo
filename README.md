@@ -6,6 +6,7 @@ select all, fill in the blank or short answer) and Chamo gets the answer from Cl
 | Shortcut | Action |
 |---|---|
 | ⇧ ⌘ S | New question (always starts hidden). Replaces Save As in other apps while Chamo runs |
+| ⌘ ` | Context pictures: start collecting, then press again to send them all as one question. Replaces switching between an app's windows while Chamo runs |
 | ⌘ ⇧ (tap both) | Reveal or hide the answer |
 | ⌘ Caps Lock (hold both) | Shows the dropdown while held: the explanation, plus the answer itself for written questions. Let go of either key to hide it |
 
@@ -17,12 +18,19 @@ select all, fill in the blank or short answer) and Chamo gets the answer from Cl
 | 1 to 9 | The answer. A = 1, B = 2, and so on. Options without labels are counted from the first |
 | Numbers taking turns | Several correct answers ("select all that apply"), in order. The empty tile marks the start of the next round |
 | Lines of text | The answer is written; hold ⌘ Caps Lock to read it |
+| Camera frame with + or 1 to 5 | Collecting context pictures; the number is how many you have |
 | Eye with ! | No answer; open the menu to see why |
 
 The menu also has the model choice (Sonnet by default; Haiku uses less of your plan but makes more mistakes), the last image that
 was sent, and the timing of the last answer. "Select all that apply" is detected automatically. Up to 9 options.
 
-The whole question has to be visible in the window. If a big table pushes it off screen, zoom out with ⌘ –.
+The whole question has to be visible in the window. If it isn't, zoom out with ⌘ – or use context pictures:
+
+1. Press ⌘ `.
+2. Press ⇧ ⌘ S for each part, up to 5: the tables, then the question. You can scroll or switch windows in between.
+3. Press ⌘ ` again to send them. With no pictures taken, this cancels instead.
+
+If a question needs something that isn't in the picture, Chamo shows "!" and says what is missing instead of guessing.
 
 To keep the dropdown open, for example to copy from it, choose Keep Explanation Open in the menu. Pressing and letting
 go of ⌘ Caps Lock closes it.

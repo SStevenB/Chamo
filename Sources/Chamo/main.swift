@@ -4,7 +4,7 @@ let app = NSApplication.shared
 
 // Debug: render the menu bar icon states to a PNG without showing anything.
 if let i = CommandLine.arguments.firstIndex(of: "--render-icons"), i + 1 < CommandLine.arguments.count {
-    let states: [StatusIcon] = [.idle, .thinking, .ready, .problem] + (1...5).map { .answer($0) } + [.pause, .text]
+    let states: [StatusIcon] = [.idle, .thinking, .ready, .problem] + (1...5).map { .answer($0) } + [.pause, .text] + (0...5).map { .collecting($0) }
     let scale: CGFloat = 6
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: states.count * 150, pixelsHigh: 200, bitsPerSample: 8,
                                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,

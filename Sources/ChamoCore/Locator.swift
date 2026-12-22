@@ -156,6 +156,19 @@ public enum Locator {
 
     // MARK: Crop
 
+    /// Where the page starts below the browser's tabs and address bar.
+    private static func pageTop(_ rows: [Row], h: CGFloat, H: CGFloat) -> CGFloat {
+        rows.filter { $0.rect.maxY < 0.2 * H && has(urlRE, $0.text) }.map(\.rect.maxY).max().map { $0 + 0.5 * h } ?? 0
+    }
+
+    /// The whole page, for context pictures: only the browser bar is left out.
+    public static func page(_ lines: [OCRLine], imageSize: CGSize) -> CGRect {
+        let rows = makeRows(lines)
+        let h = rows.isEmpty ? 0 : max(8, rows.map(\.rect.height).sorted()[rows.count / 2])
+        let top = pageTop(rows, h: h, H: imageSize.height)
+        return CGRect(x: 0, y: top, width: imageSize.width, height: imageSize.height - top).integral
+    }
+
     /// The rule: only cut where another question clearly begins. When unsure, keep more; Claude is told to answer
     /// the question nearest the middle, so extra page costs little while a missing table or option costs the answer.
     public static func locate(_ lines: [OCRLine], imageSize: CGSize) -> CGRect? {
@@ -165,8 +178,7 @@ public enum Locator {
         let h = max(8, rows.map(\.rect.height).sorted()[rows.count / 2])
 
         // Browser tabs and address bar.
-        let bar = rows.filter { $0.rect.maxY < 0.2 * H && has(urlRE, $0.text) }.map(\.rect.maxY).max()
-        let pageTop = bar.map { $0 + 0.5 * h } ?? 0
+        let pageTop = pageTop(rows, h: h, H: H)
         rows.removeAll { $0.rect.midY < pageTop }
 
         let allLists = optionLists(rows, h: h)

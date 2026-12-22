@@ -41,6 +41,17 @@ do {
     }
     _ = k.handle(.flagsChanged(keyCode: 55, mods: []), at: 2.1)
 
+    // Command+`
+    r = down(50, .cmd, 2.2)
+    check(r.action == .toggleContext && r.swallow, "command+` toggles context pictures and is swallowed")
+    r = down(50, .cmd, 2.3, again: true)
+    check(r.action == nil && r.swallow && k.handle(.keyUp(keyCode: 50), at: 2.4).swallow, "holding it toggles once")
+    for m in [Mods(), .shift, .ctrl, [.cmd, .shift]] {
+        r = down(50, m, 2.5)
+        check(r.action == nil && !r.swallow && !k.handle(.keyUp(keyCode: 50), at: 2.55).swallow, "` with other modifiers passes through")
+    }
+    _ = k.handle(.flagsChanged(keyCode: 55, mods: []), at: 2.6)
+
     // Command+Shift tap
     check(tap(3) == .toggleAnswer, "command+shift tap reveals")
     check(tap(4) == .toggleAnswer, "and again hides")
@@ -86,7 +97,7 @@ let replies: [(String, Prompts.Reply)] = [
     ("The answer is c=3", .unreadable), ("c=3\nrm -rf", .unreadable), ("Nitrogen", .unreadable),
     ("Ben is excluded, so one row.\n\nb=2", .answer(.options([2]))), ("b=2\nI am sure.", .unreadable),
     ("text: HAVING", .answer(.text("HAVING"))), ("Text:\n1. leaf\n2. primary", .answer(.text("1. leaf\n2. primary"))),
-    ("text:\n```sql\nSELECT a\n  FROM t;\n```", .answer(.text("SELECT a\n  FROM t;"))), ("text:", .unreadable), ("text: 0", .answer(.text("0"))),
+    ("text:\n```sql\nSELECT a\n  FROM t;\n```", .answer(.text("SELECT a\n  FROM t;"))), ("text:", .unreadable), ("missing: the Orders table", .missing("the Orders table")), ("missing:", .unreadable), ("text: 0", .answer(.text("0"))),
 ]
 for (s, want) in replies { check(Prompts.parse(s) == want, "parse \(s.debugDescription)") }
 
@@ -191,10 +202,26 @@ var pages: [Page] = [
 
 pages += databasePages + textPages
 
+// Context pictures keep the whole page and lose only the browser bar.
+for p in contextPages {
+    let (img, rects) = render(p)
+    let q = try QuestionImage.prepare(img, wholePage: true)
+    for (item, r) in zip(p.items, rects) where item.e == .keep || item.e == .drop {
+        check(q.crop.contains(r.insetBy(dx: 2, dy: 6)), "\(p.name): context picture lost \"\(item.s)\"")
+    }
+    check(!q.crop.contains(CGPoint(x: 500, y: 55)), "\(p.name): context picture kept the address bar")
+}
+pages += contextPages.filter { $0.name.hasPrefix("context-q") }
+
 let args = CommandLine.arguments
 let saveDir = args.firstIndex(of: "--save").map { args[$0 + 1] }
 OCR.warmUp()
 var times: [Double] = []
+if let saveDir {
+    for p in contextPages {
+        try NSBitmapImageRep(cgImage: render(p).0).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(saveDir)/\(p.name).png"))
+    }
+}
 for p in pages {
     let (img, rects) = render(p)
     if let saveDir {
