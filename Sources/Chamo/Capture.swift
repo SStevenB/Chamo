@@ -28,29 +28,42 @@ enum Capture {
         pending = (Date(), windowList())
     }
 
-    @MainActor static func frontWindowScreenshot() async throws -> CGImage {
+    @MainActor private static func content() async throws -> SCShareableContent {
         let ready = pending.flatMap { Date().timeIntervalSince($0.at) < 1 ? $0.task : nil }
         pending = nil
-        let content: SCShareableContent
-        do { content = try await (ready ?? windowList()).value } catch { throw CaptureError.noPermission }
+        do { return try await (ready ?? windowList()).value } catch { throw CaptureError.noPermission }
+    }
 
+    /// The whole screen, for circling a part of it. Only that part is kept.
+    @MainActor static func screenshot(of screen: NSScreen?) async throws -> CGImage {
+        try await take(displayFilter(try await content(), screen))
+    }
+
+    @MainActor static func frontWindowScreenshot() async throws -> CGImage {
+        let content = try await content()
         let myPID = ProcessInfo.processInfo.processIdentifier
         let filter: SCContentFilter
-        let screen = screenUnderMouse()
 
         if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != myPID,
            let wid = frontWindowID(pid: front.processIdentifier),
            let window = content.windows.first(where: { $0.windowID == wid }) {
             filter = SCContentFilter(desktopIndependentWindow: window)
         } else {
-            let id = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
-            guard let display = content.displays.first(where: { $0.displayID == id }) ?? content.displays.first else {
-                throw CaptureError.noDisplay
-            }
-            let mine = content.applications.filter { $0.processID == myPID }
-            filter = SCContentFilter(display: display, excludingApplications: mine, exceptingWindows: [])
+            filter = try displayFilter(content, screenUnderMouse())
         }
+        return try await take(filter)
+    }
 
+    private static func displayFilter(_ content: SCShareableContent, _ screen: NSScreen?) throws -> SCContentFilter {
+        let id = (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        guard let display = content.displays.first(where: { $0.displayID == id }) ?? content.displays.first else {
+            throw CaptureError.noDisplay
+        }
+        let mine = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+        return SCContentFilter(display: display, excludingApplications: mine, exceptingWindows: [])
+    }
+
+    private static func take(_ filter: SCContentFilter) async throws -> CGImage {
         let config = SCStreamConfiguration()
         let scale = CGFloat(filter.pointPixelScale)
         config.width = max(1, Int(filter.contentRect.width * scale))

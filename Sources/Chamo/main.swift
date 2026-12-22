@@ -42,6 +42,40 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-dropdown"), i + 1 < Co
     exit(0)
 }
 
+// Debug: follow a made-up mouse path and render the faint box over a light and a dark page, without showing anything.
+if let i = CommandLine.arguments.firstIndex(of: "--render-trace"), i + 1 < CommandLine.arguments.count {
+    let t = Tracer(), begin = Date()
+    let screen = NSRect(x: 0, y: 0, width: 900, height: 500)
+    t.mouse = {
+        let s = Date().timeIntervalSince(begin)
+        if s < 0.2 { return NSPoint(x: 100 + s * 500, y: 60 + s * 900) }     // on the way to the start
+        let a = .pi - (s - 0.2) * 9
+        return NSPoint(x: 450 + 250 * cos(a) + 6 * sin(a * 7), y: 240 + 120 * sin(a) + 5 * cos(a * 5))
+    }
+    var area: CGRect?
+    t.showsBox = false
+    t.start(on: screen) { area = $0 }
+    while t.isActive { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    print("took \(area.map { "\($0.integral)" } ?? "nothing") after \(String(format: "%.2f", Date().timeIntervalSince(begin))) s")
+    let box = FaintBox(frame: NSRect(origin: .zero, size: area?.size ?? NSSize(width: 10, height: 10)))
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1240, pixelsHigh: 360, bitsPerSample: 8, samplesPerPixel: 4,
+                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    let ctx = NSGraphicsContext(bitmapImageRep: rep)!
+    NSGraphicsContext.current = ctx
+    for (n, back, ink) in [(0, NSColor.white, NSColor.black), (1, NSColor(white: 0.12, alpha: 1), NSColor.white)] {
+        let x = CGFloat(n) * 620
+        back.setFill()
+        NSRect(x: x, y: 0, width: 620, height: 360).fill()
+        ("Which one of the following is true about locks?" as NSString).draw(at: NSPoint(x: x + 90, y: 200), withAttributes: [.font: NSFont.systemFont(ofSize: 16), .foregroundColor: ink])
+        ctx.cgContext.saveGState()
+        ctx.cgContext.translateBy(x: x + 42, y: 48)
+        box.draw(box.bounds)
+        ctx.cgContext.restoreGState()
+    }
+    try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+    exit(0)
+}
+
 // Debug: write which permissions this build has, without asking for any. Launch it with `open` so macOS checks Chamo
 // itself:  open -n build/Chamo.app --args --permissions <file>
 if let i = CommandLine.arguments.firstIndex(of: "--permissions"), i + 1 < CommandLine.arguments.count {

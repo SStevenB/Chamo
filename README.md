@@ -7,6 +7,7 @@ select all, fill in the blank or short answer) and Chamo gets the answer from Cl
 |---|---|
 | ⇧ ⌘ S | New question (always starts hidden). Replaces Save As in other apps while Chamo runs |
 | ⌘ ` | Context pictures: start collecting, then press again to send them all as one question. Replaces switching between an app's windows while Chamo runs |
+| ⇧ ⌘ R | Circle a context picture: press it, draw around what you want with the mouse (no clicking), done when the loop closes (a faint gray box shows for a moment). Press again to finish early, Escape to cancel. Replaces the browser's full reload **only while Chamo runs** |
 | ⌘ ⇧ (tap both) | Reveal or hide the answer |
 | ⌘ Caps Lock (hold both) | Shows the dropdown while held: the explanation, plus the answer itself for written questions. Let go of either key to hide it |
 
@@ -29,6 +30,9 @@ The whole question has to be visible in the window. If it isn't, zoom out with �
 1. Press ⌘ `.
 2. Press ⇧ ⌘ S for each part, up to 5: the tables, then the question. You can scroll or switch windows in between.
 3. Press ⌘ ` again to send them. With no pictures taken, this cancels instead.
+
+Instead of ⇧ ⌘ S you can press ⇧ ⌘ R and circle just the part you want, anywhere on the screen. The picture is of the moment you
+pressed it, so scroll first. If you weren't collecting yet, this starts it.
 
 Scroll your question to the top for its picture. If one question runs over two pictures, Chamo answers that one; otherwise it answers
 the first question that starts in the last picture. For dropdown blanks, take one picture with the dropdown open so Claude sees the choices.

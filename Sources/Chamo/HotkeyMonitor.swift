@@ -4,7 +4,8 @@ import IOKit.hidsystem
 import ChamoCore
 
 /// Global event tap at the HID level (sees keys before system shortcuts consume them).
-/// Needs Accessibility permission. It only blocks Command+Shift+S and Command+`; every other event passes through unchanged.
+/// Needs Accessibility permission. It only blocks Command+Shift+S, Command+Shift+R,
+/// Command+` and, while you draw a circle, Escape; every other event passes through unchanged.
 final class HotkeyMonitor {
     var onAction: ((HotkeyAction) -> Void)?
     private let logic = HotkeyLogic()
@@ -12,6 +13,7 @@ final class HotkeyMonitor {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
 
+    var circling: Bool { get { logic.circling } set { logic.circling = newValue } }
     var isRunning: Bool { tap != nil && capsKey.isRunning }
 
     @discardableResult

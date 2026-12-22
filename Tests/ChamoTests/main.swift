@@ -52,6 +52,22 @@ do {
     }
     _ = k.handle(.flagsChanged(keyCode: 55, mods: []), at: 2.6)
 
+    // Command+Shift+R, and Escape only while circling
+    _ = k.handle(.flagsChanged(keyCode: 55, mods: [.cmd, .shift]), at: 2.61)
+    r = down(15, [.cmd, .shift], 2.65)
+    check(r.action == .circle && r.swallow && k.handle(.keyUp(keyCode: 15), at: 2.7).swallow, "command+shift+r circles, page is not reloaded")
+    check(k.handle(.flagsChanged(keyCode: 55, mods: []), at: 2.72).action == nil, "letting go afterwards doesn't reveal")
+    r = down(15, .cmd, 2.74)
+    check(r.action == nil && !r.swallow, "command+r still reloads")
+    r = down(53, [], 2.76)
+    check(r.action == nil && !r.swallow, "escape passes through normally")
+    k.circling = true
+    r = down(53, [], 2.78)
+    check(r.action == .cancelCircle && r.swallow, "escape cancels a circle")
+    k.circling = false
+    check(k.handle(.keyUp(keyCode: 53), at: 2.8).swallow, "and its release is hidden too")
+    _ = k.handle(.flagsChanged(keyCode: 55, mods: []), at: 2.85)
+
     // Command+Shift tap
     check(tap(3) == .toggleAnswer, "command+shift tap reveals")
     check(tap(4) == .toggleAnswer, "and again hides")
@@ -201,6 +217,54 @@ var pages: [Page] = [
 ]
 
 pages += databasePages + textPages
+
+// Circling with the mouse
+do {
+    func run(_ pts: [CGPoint]) -> (area: CGRect?, used: Int, lasso: Lasso) {
+        var l = Lasso()
+        for (i, p) in pts.enumerated() { if let r = l.add(p) { return (r, i, l) } }
+        return (nil, pts.count, l)
+    }
+    func line(_ a: CGPoint, _ b: CGPoint, _ n: Int = 30) -> [CGPoint] {
+        (0..<n).map { let t = CGFloat($0) / CGFloat(n); return CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t) }
+    }
+    func ring(_ r: CGRect, turns: Double = 1.1, start: Double = 0, dir: Double = 1, wobble: Double = 0, steps: Int = 90) -> [CGPoint] {
+        (0...Int(Double(steps) * turns)).map { i in
+            let a = start + dir * Double(i) / Double(steps) * 2 * .pi
+            return CGPoint(x: r.midX + r.width / 2 * cos(a) + wobble * sin(a * 11), y: r.midY + r.height / 2 * sin(a) + wobble * cos(a * 7))
+        }
+    }
+    func near(_ a: CGRect?, _ b: CGRect, _ d: CGFloat = 16) -> Bool {
+        guard let a else { return false }
+        return abs(a.minX - b.minX) <= d && abs(a.maxX - b.maxX) <= d && abs(a.minY - b.minY) <= d && abs(a.maxY - b.maxY) <= d
+    }
+    for r in [CGRect(x: 300, y: 200, width: 500, height: 300), CGRect(x: 100, y: 100, width: 90, height: 80), CGRect(x: 50, y: 40, width: 1300, height: 800)] {
+        for start in stride(from: 0.0, to: 6.2, by: 0.7) { for dir in [1.0, -1.0] { for steps in [25, 90, 400] {
+            let circle = ring(r, start: start, dir: dir, wobble: 3, steps: steps)
+            let lead = line(CGPoint(x: 5, y: 5), circle[0])
+            check(near(run(circle).area, r), "circle \(r) from \(start)")
+            // The way to the circle may cut through it, but must never be added to it.
+            if let a = run(lead + circle).area { check(r.insetBy(dx: -16, dy: -16).contains(a), "lead-in was included: \(a)") } else { check(false, "circle with lead-in \(r) from \(start) not found") }
+        } } }
+    }
+    let slim = CGRect(x: 200, y: 300, width: 600, height: 34)
+    check(near(run(ring(slim, steps: 200)).area, slim, 10), "one line of text")
+    let c = [CGPoint(x: 100, y: 100), CGPoint(x: 500, y: 100), CGPoint(x: 500, y: 400), CGPoint(x: 100, y: 400), CGPoint(x: 100, y: 90)]
+    check(near(run(zip(c, c.dropFirst()).flatMap { line($0, $1) }).area, CGRect(x: 100, y: 100, width: 400, height: 300)), "a rectangle works too")
+    check(run((0..<200).map { CGPoint(x: 300 + 9 * sin(Double($0)), y: 300 + 9 * cos(Double($0) * 1.7)) }).area == nil, "a shaking hand is no circle")
+    var scribble: [CGPoint] = []
+    for n in 0..<12 {
+        let left = CGPoint(x: 100, y: 300 + n % 3), right = CGPoint(x: 500, y: 300 + (n + 1) % 3)
+        scribble += n % 2 == 0 ? line(left, right) : line(right, left)
+    }
+    check(run(scribble).area == nil, "back and forth is no circle")
+    let open = run(ring(CGRect(x: 300, y: 200, width: 500, height: 300), turns: 0.8))
+    check(open.area == nil && near(open.lasso.bounds, CGRect(x: 300, y: 200, width: 500, height: 300)), "an open circle can be finished by hand")
+    check(run([CGPoint(x: 5, y: 5)]).lasso.bounds == nil, "no movement is nothing")
+    // Worst case for speed: 20 seconds of drawing without a loop.
+    let t0 = Date(); _ = run((0..<2400).map { CGPoint(x: Double($0) * 3, y: 300 + 40 * sin(Double($0) / 30)) })
+    print(String(format: "circle check: %.2f ms per mouse move at worst", Date().timeIntervalSince(t0) * 1000 / 1200))
+}
 
 // Context pictures keep the whole page and lose only the browser bar.
 for p in contextPages {

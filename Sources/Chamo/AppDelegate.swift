@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let hotkeys = HotkeyMonitor()
     private let dropdown = AnswerDropdown()
     private let runner = ClaudeRunner()
+    private let tracer = Tracer()
 
     private var state = State.idle { didSet { startCycle(); updateIcon(); refreshDropdown() } }
     private var frame = 0                    // position in the cycle when there are several answers
@@ -52,6 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .prepare: Capture.prefetch()
             case .newQuestion: self?.takePicture()
             case .toggleContext: self?.toggleContext()
+            case .circle: self?.circle()
+            case .cancelCircle: self?.tracer.cancel()
             case .toggleAnswer: self?.toggleAnswer()
             case .showDetails: self?.showDetails()
             case .hideDetails: self?.dropdown.orderOut(nil)
@@ -119,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Drops the current question and everything about it.
     private func reset(to new: State) {
         generation += 1
+        tracer.cancel()
         runner.cancel()
         dropdown.orderOut(nil)
         explanation = .none
@@ -136,8 +140,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         guard pictures.count < Self.maxPictures else { NSSound.beep(); return }
+        tracer.cancel()
+        add(capture(wholePage: true))
+    }
+
+    /// Command+Shift+R: draw a circle around part of the screen and it becomes a context picture. The picture is taken
+    /// right away; it ends by itself when the mouse closes a loop, or with the shortcut again. Escape cancels.
+    private func circle() {
+        if tracer.isActive { tracer.finish(); return }
+        if case .collecting = state, pictures.count >= Self.maxPictures { NSSound.beep(); return }
+        guard let screen = Capture.screenUnderMouse() else { return }
+        let size = screen.frame.size
+        let shot = Task { @MainActor in try await Capture.screenshot(of: screen) }
+        hotkeys.circling = true
+        tracer.start(on: screen.frame) { [weak self] area in
+            guard let self else { return }
+            self.hotkeys.circling = false
+            guard let area else { return }      // cancelled: whatever was there before stays
+            if case .collecting = self.state {} else { self.reset(to: .collecting) }
+            self.add(Task { @MainActor in
+                let image = try await shot.value
+                let sx = CGFloat(image.width) / size.width, sy = CGFloat(image.height) / size.height
+                let pixels = area.applying(CGAffineTransform(scaleX: sx, y: sy))
+                return try await Task.detached(priority: .userInitiated) { try QuestionImage.prepare(image, circled: pixels) }.value
+            })
+        }
+        Task { @MainActor in
+            do { _ = try await shot.value } catch {
+                self.tracer.cancel()
+                self.reset(to: .failed(error.localizedDescription))
+            }
+        }
+    }
+
+    private func add(_ picture: Task<QuestionImage, Error>) {
         let gen = generation
-        let picture = capture(wholePage: true)
         pictures.append(picture)    // counts right away; the capture finishes in the background
         Task { @MainActor in
             do { _ = try await picture.value } catch {
@@ -149,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Command+`: start collecting, then send what was collected. With nothing collected it just stops.
     private func toggleContext() {
+        tracer.cancel()
         guard case .collecting = state else { reset(to: .collecting); return }
         let taken = pictures
         reset(to: taken.isEmpty ? .idle : .thinking)
@@ -230,7 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .collecting:
             let n = pictures.count
             return [.init(title: "Context pictures: \(n) of \(Self.maxPictures)",
-                          body: (n < Self.maxPictures ? "⇧ ⌘ S adds a picture.\n" : "") + (n == 0 ? "⌘ ` cancels." : "⌘ ` sends them as one question."))]
+                          body: (n < Self.maxPictures ? "⇧ ⌘ S adds a picture, ⇧ ⌘ R lets you circle one.\n" : "") + (n == 0 ? "⌘ ` cancels." : "⌘ ` sends them as one question."))]
         case .answered(let a):
             let why: String
             switch explanation {
@@ -286,6 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         item("\(revealed ? "Hide" : "Reveal") Answer   ⌘ ⇧", #selector(menuToggle), enabled: answered)
         item("Keep Explanation Open   (or hold ⌘ Caps Lock)", #selector(menuDetails), enabled: answered)
+        if case .collecting = state, pictures.count >= Self.maxPictures {} else { item("Circle a Context Picture   ⇧ ⌘ R", #selector(menuCircle)) }
         menu.addItem(.separator())
 
         let sub = NSMenu()
@@ -313,6 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Let the menu close first.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.takePicture() }
     }
+    @objc private func menuCircle() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.circle() } }
     @objc private func menuContext() { toggleContext() }
     @objc private func discardPictures() { reset(to: .idle) }
     @objc private func menuDetails() { DispatchQueue.main.async { self.showDetails() } }

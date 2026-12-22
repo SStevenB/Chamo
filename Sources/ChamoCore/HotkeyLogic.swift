@@ -22,6 +22,8 @@ public enum HotkeyAction: Equatable {
     case prepare        // Command+Shift went down: a question may follow in a moment
     case newQuestion
     case toggleContext  // start collecting context pictures, or send the ones collected
+    case circle         // circle a context picture with the mouse, or finish the circle
+    case cancelCircle
     case toggleAnswer
     case showDetails
     case hideDetails
@@ -30,12 +32,19 @@ public enum HotkeyAction: Equatable {
 /// Pure state machine for the shortcuts, fed from the global event tap.
 ///  - Command + Shift + S  -> .newQuestion (hidden from the app in front, so it doesn't open "Save As")
 ///  - Command + `          -> .toggleContext (also hidden from the app in front)
+///  - Command + Shift + R  -> .circle (hidden too, so the browser doesn't reload the page)
+///  - Escape while circling -> .cancelCircle
 ///  - Command + Shift pressed and released with nothing in between -> .toggleAnswer
 ///    (on release, so Command+Shift+S, Command+Shift+4 and the like don't trigger it)
 ///  - Command + Caps Lock held -> .showDetails, then .hideDetails as soon as either is let go
 public final class HotkeyLogic {
     public static let sKeyCode = 1
+    public static let rKeyCode = 15
     public static let backtickKeyCode = 50
+    public static let escapeKeyCode = 53
+
+    /// Escape is only ours while a circle is being drawn.
+    public var circling = false
 
     /// Longest time Command+Shift may be held and still count as a tap.
     public var tapWindow = 1.0
@@ -60,7 +69,9 @@ public final class HotkeyLogic {
             let action: HotkeyAction?
             switch (code, mods) {
             case (Self.sKeyCode, [.cmd, .shift]): action = .newQuestion
+            case (Self.rKeyCode, [.cmd, .shift]): action = .circle
             case (Self.backtickKeyCode, .cmd): action = .toggleContext
+            case (Self.escapeKeyCode, _) where circling: action = .cancelCircle
             default: action = nil
             }
             if action != nil { swallowing = code } else if swallowing == code { swallowing = nil }

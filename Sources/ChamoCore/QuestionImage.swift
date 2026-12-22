@@ -24,6 +24,15 @@ public struct QuestionImage {
         return QuestionImage(jpeg: data, crop: crop, found: hit != nil)
     }
 
+    /// A part of the screen picked by hand: sent exactly as picked, nothing to look for.
+    public static func prepare(_ screen: CGImage, circled area: CGRect) throws -> QuestionImage {
+        let crop = area.integral.intersection(CGRect(x: 0, y: 0, width: screen.width, height: screen.height))
+        guard !crop.isEmpty, let cut = screen.cropping(to: crop), let data = encode(cut) else {
+            throw ClaudeError.failed("couldn't prepare the circled picture")
+        }
+        return QuestionImage(jpeg: data, crop: crop, found: true)
+    }
+
     private static func encode(_ image: CGImage) -> Data? {
         let scale = min(1, maxSide / CGFloat(max(image.width, image.height)))
         let w = max(1, Int(CGFloat(image.width) * scale)), h = max(1, Int(CGFloat(image.height) * scale))
