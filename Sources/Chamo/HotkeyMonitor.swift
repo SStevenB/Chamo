@@ -1,0 +1,81 @@
+import AppKit
+import IOKit
+import IOKit.hidsystem
+import ChamoCore
+
+/// Global event tap at the HID level (sees keys before system shortcuts consume them).
+/// Needs Accessibility permission. It only blocks Command+Shift+S; every other event passes through unchanged.
+final class HotkeyMonitor {
+    var onAction: ((HotkeyAction) -> Void)?
+    private let logic = HotkeyLogic()
+    private var tap: CFMachPort?
+    private var source: CFRunLoopSource?
+
+    var isRunning: Bool { tap != nil }
+
+    @discardableResult
+    func start() -> Bool {
+        guard tap == nil else { return true }
+        let types: [CGEventType] = [.flagsChanged, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown]
+        let mask = types.reduce(CGEventMask(0)) { $0 | (1 << CGEventMask($1.rawValue)) }
+        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        guard let tap = CGEvent.tapCreate(
+            tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: { _, type, event, refcon in
+                if let refcon, Unmanaged<HotkeyMonitor>.fromOpaque(refcon).takeUnretainedValue().handle(type, event) {
+                    return nil   // ours: the app in front never sees it
+                }
+                return Unmanaged.passUnretained(event)
+            },
+            userInfo: refcon) else { return false }
+        self.tap = tap
+        source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        return true
+    }
+
+    /// Returns true if the event should be swallowed.
+    private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            return false
+        }
+        let code = Int(event.getIntegerValueField(.keyboardEventKeycode))
+        var mods: Mods = []
+        if event.flags.contains(.maskCommand) { mods.insert(.cmd) }
+        if event.flags.contains(.maskShift) { mods.insert(.shift) }
+        if event.flags.contains(.maskControl) { mods.insert(.ctrl) }
+        if event.flags.contains(.maskAlternate) { mods.insert(.alt) }
+
+        let input: HotkeyEvent
+        switch type {
+        case .flagsChanged: input = .flagsChanged(keyCode: code, mods: mods)
+        case .keyDown: input = .keyDown(keyCode: code, mods: mods, isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0)
+        case .keyUp: input = .keyUp(keyCode: code)
+        default: input = .mouseDown
+        }
+        let (action, swallow) = logic.handle(input, at: ProcessInfo.processInfo.systemUptime)
+        if let action {
+            if action == .toggleDetails {
+                // The Caps Lock press toggled it; switch it back off.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { CapsLock.turnOff() }
+            }
+            DispatchQueue.main.async { self.onAction?(action) }
+        }
+        return swallow
+    }
+}
+
+enum CapsLock {
+    static func turnOff() {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(kIOHIDSystemClass))
+        guard service != 0 else { return }
+        defer { IOObjectRelease(service) }
+        var connect: io_connect_t = 0
+        guard IOServiceOpen(service, mach_task_self_, UInt32(kIOHIDParamConnectType), &connect) == KERN_SUCCESS else { return }
+        defer { IOServiceClose(connect) }
+        IOHIDSetModifierLockState(connect, Int32(kIOHIDCapsLockState), false)
+    }
+}
