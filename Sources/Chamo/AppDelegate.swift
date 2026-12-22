@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private enum Explanation { case none, loading, done(String), failed(String) }
     private var explanation = Explanation.none { didSet { refreshDropdown() } }
     private var permissionTimer: Timer?
+    private var terminateSignal: DispatchSourceSignal?
 
     private var model: String {
         get { UserDefaults.standard.string(forKey: "model") ?? ClaudeRunner.defaultModel }
@@ -56,10 +57,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Load Vision's text model and start the Claude processes now, not on your first question.
         DispatchQueue.global(qos: .utility).async { OCR.warmUp() }
         runner.prewarm(system: Prompts.system, model: model)
+        CapsLockDelay.turnOff()
+        // Quit properly when asked to by a signal too, so the Caps Lock delay is put back.
+        signal(SIGTERM, SIG_IGN)
+        terminateSignal = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        terminateSignal?.setEventHandler { NSApp.terminate(nil) }
+        terminateSignal?.resume()
         if !smokeTest { startPermissionFlow() }
     }
 
-    func applicationWillTerminate(_ note: Notification) { runner.shutdown() }
+    func applicationWillTerminate(_ note: Notification) {
+        CapsLockDelay.restore()
+        runner.shutdown()
+    }
 
     private func updateIcon() {
         let icon: StatusIcon

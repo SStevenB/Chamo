@@ -12,6 +12,7 @@ public struct Mods: OptionSet, Hashable {
 public enum HotkeyEvent {
     case flagsChanged(keyCode: Int, mods: Mods)   // mods held after the change (Caps Lock excluded)
     case keyDown(keyCode: Int, mods: Mods, isRepeat: Bool)
+    case capsLock(isOn: Bool, mods: Mods)         // Caps Lock changed; isOn is its new state
     case keyUp(keyCode: Int)
     case mouseDown
 }
@@ -29,18 +30,17 @@ public enum HotkeyAction: Equatable {
 ///    (on release, so Command+Shift+S, Command+Shift+4 and the like don't trigger it)
 ///  - Command + Caps Lock  -> .toggleDetails
 public final class HotkeyLogic {
-    public static let capsLockKeyCode = 57
     public static let sKeyCode = 1
 
-    /// Ignores the extra Caps Lock event caused by switching it back off.
-    public var capsDebounce = 0.3
+    /// Chamo switches Caps Lock back off after each press. An "off" this soon after an "on" is that, not a finger.
+    public var capsEcho = 0.09
     /// Longest time Command+Shift may be held and still count as a tap.
     public var tapWindow = 1.0
 
     private var armedAt: Double?      // Command+Shift are down, nothing else happened yet
     private var spoiled = false       // something else was pressed; wait until all modifiers are up
     private var swallowingS = false
-    private var lastCaps = -1_000.0
+    private var lastCapsOn = -1_000.0
 
     public init() {}
 
@@ -62,13 +62,12 @@ public final class HotkeyLogic {
             swallowingS = false
             return (nil, true)
 
-        case let .flagsChanged(code, mods):
-            if code == Self.capsLockKeyCode {
-                spoiled = true
-                guard mods == .cmd, t - lastCaps > capsDebounce else { return (nil, false) }
-                lastCaps = t
-                return (.toggleDetails, false)
-            }
+        case let .capsLock(isOn, mods):
+            spoiled = true
+            if isOn { lastCapsOn = t } else if t - lastCapsOn < capsEcho { return (nil, false) }
+            return (mods == .cmd ? .toggleDetails : nil, false)
+
+        case let .flagsChanged(_, mods):
             if mods.isEmpty {
                 defer { armedAt = nil; spoiled = false }
                 if let armedAt, !spoiled, t - armedAt <= tapWindow { return (.toggleAnswer, false) }

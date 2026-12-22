@@ -51,12 +51,23 @@ do {
     check(tap(11) == .toggleAnswer, "works again afterwards")
 
     // Command+Caps Lock
-    check(k.handle(.flagsChanged(keyCode: 57, mods: []), at: 12).action == nil, "caps lock alone does nothing")
-    check(k.handle(.flagsChanged(keyCode: 57, mods: .cmd), at: 13).action == .toggleDetails, "command+caps lock opens the dropdown")
-    check(k.handle(.flagsChanged(keyCode: 57, mods: .cmd), at: 13.06).action == nil, "switching caps lock off doesn't close it")
-    check(k.handle(.flagsChanged(keyCode: 57, mods: .cmd), at: 13.8).action == .toggleDetails, "second press closes it")
+    check(k.handle(.capsLock(isOn: true, mods: []), at: 12).action == nil, "caps lock alone does nothing")
+    check(k.handle(.capsLock(isOn: true, mods: [.cmd, .shift]), at: 12.5).action == nil, "command+shift+caps lock does nothing")
+    // Hammering it: every press counts, whether or not Caps Lock was switched back off in between.
+    for gap in [0.1, 0.12, 0.2, 0.5] {
+        var toggles = 0
+        for n in 0..<20 {
+            let t = 13 + gap * 100 + Double(n) * gap
+            if k.handle(.capsLock(isOn: true, mods: .cmd), at: t).action == .toggleDetails { toggles += 1 }
+            if k.handle(.capsLock(isOn: false, mods: .cmd), at: t + 0.035).action != nil { toggles += 100 }   // our own switch-off
+        }
+        check(toggles == 20, "20 presses \(gap) s apart toggled \(toggles) times")
+        toggles = 0
+        for n in 0..<20 where k.handle(.capsLock(isOn: n % 2 == 0, mods: .cmd), at: 200 + gap * 100 + Double(n) * gap).action == .toggleDetails { toggles += 1 }
+        check(toggles == 20, "20 on/off presses \(gap) s apart toggled \(toggles) times")
+    }
     // The old shortcuts are free again.
-    check(down(49, .ctrl, 15).action == nil && !down(49, .ctrl, 15).swallow, "control+space passes through")
+    check(down(49, .ctrl, 500).action == nil && !down(49, .ctrl, 500).swallow, "control+space passes through")
 }
 
 // MARK: Replies

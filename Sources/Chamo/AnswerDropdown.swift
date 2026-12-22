@@ -26,6 +26,7 @@ final class AnswerDropdown: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
+        animationBehavior = .none    // appear and disappear at once
 
         background.material = .menu
         background.state = .active

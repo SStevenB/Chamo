@@ -24,6 +24,9 @@ was sent, and the timing of the last answer. "Select all that apply" is detected
 
 The whole question has to be visible in the window. If a big table pushes it off screen, zoom out with ⌘ –.
 
+While Chamo runs it turns off the keyboard's Caps Lock delay (macOS ignores taps shorter than 75 ms), so quick presses
+count. Quitting puts it back; so does a restart.
+
 ## How it works
 1. Screenshots the front window (kept in memory only, never saved).
 2. Fast on-device OCR finds where the question starts and ends: headers like `Question 3` or Canvas's

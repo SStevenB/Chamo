@@ -51,6 +51,7 @@ final class HotkeyMonitor {
 
         let input: HotkeyEvent
         switch type {
+        case .flagsChanged where code == CapsLock.keyCode: input = .capsLock(isOn: event.flags.contains(.maskAlphaShift), mods: mods)
         case .flagsChanged: input = .flagsChanged(keyCode: code, mods: mods)
         case .keyDown: input = .keyDown(keyCode: code, mods: mods, isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0)
         case .keyUp: input = .keyUp(keyCode: code)
@@ -60,7 +61,7 @@ final class HotkeyMonitor {
         if let action {
             if action == .toggleDetails {
                 // The Caps Lock press toggled it; switch it back off.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { CapsLock.turnOff() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { CapsLock.turnOff() }
             }
             DispatchQueue.main.async { self.onAction?(action) }
         }
@@ -69,13 +70,19 @@ final class HotkeyMonitor {
 }
 
 enum CapsLock {
-    static func turnOff() {
+    static let keyCode = 57
+
+    /// Opened once and kept, so each press only costs the state change itself.
+    private static let connection: io_connect_t = {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(kIOHIDSystemClass))
-        guard service != 0 else { return }
+        guard service != 0 else { return 0 }
         defer { IOObjectRelease(service) }
-        var connect: io_connect_t = 0
-        guard IOServiceOpen(service, mach_task_self_, UInt32(kIOHIDParamConnectType), &connect) == KERN_SUCCESS else { return }
-        defer { IOServiceClose(connect) }
-        IOHIDSetModifierLockState(connect, Int32(kIOHIDCapsLockState), false)
+        var c: io_connect_t = 0
+        return IOServiceOpen(service, mach_task_self_, UInt32(kIOHIDParamConnectType), &c) == KERN_SUCCESS ? c : 0
+    }()
+
+    static func turnOff() {
+        guard connection != 0 else { return }
+        IOHIDSetModifierLockState(connection, Int32(kIOHIDCapsLockState), false)
     }
 }

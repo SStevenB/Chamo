@@ -29,6 +29,11 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-dropdown"), i + 1 < Co
         ("choice", [.init(title: "Explanation", body: long)]),
         ("long", [.init(title: "Answer", body: long, large: true), .init(title: "Explanation", body: String(repeating: long + "\n\n", count: 6))]),
     ]
+    let warm = AnswerDropdown()
+    warm.fill(samples[3].1)
+    let t0 = Date()
+    for _ in 0..<50 { warm.fill(samples[3].1) }
+    print(String(format: "filling the longest dropdown: %.1f ms", Date().timeIntervalSince(t0) * 20))
     for (name, sections) in samples {
         let d = AnswerDropdown()
         d.fill(sections)
