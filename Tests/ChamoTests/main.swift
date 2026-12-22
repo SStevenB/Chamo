@@ -50,22 +50,29 @@ do {
     check(tap(8, hold: 2) == nil, "holding it doesn't")
     check(tap(11) == .toggleAnswer, "works again afterwards")
 
-    // Command+Caps Lock
-    check(k.handle(.capsLock(isOn: true, mods: []), at: 12).action == nil, "caps lock alone does nothing")
-    check(k.handle(.capsLock(isOn: true, mods: [.cmd, .shift]), at: 12.5).action == nil, "command+shift+caps lock does nothing")
-    // Hammering it: every press counts, whether or not Caps Lock was switched back off in between.
-    for gap in [0.1, 0.12, 0.2, 0.5] {
-        var toggles = 0
-        for n in 0..<20 {
-            let t = 13 + gap * 100 + Double(n) * gap
-            if k.handle(.capsLock(isOn: true, mods: .cmd), at: t).action == .toggleDetails { toggles += 1 }
-            if k.handle(.capsLock(isOn: false, mods: .cmd), at: t + 0.035).action != nil { toggles += 100 }   // our own switch-off
-        }
-        check(toggles == 20, "20 presses \(gap) s apart toggled \(toggles) times")
-        toggles = 0
-        for n in 0..<20 where k.handle(.capsLock(isOn: n % 2 == 0, mods: .cmd), at: 200 + gap * 100 + Double(n) * gap).action == .toggleDetails { toggles += 1 }
-        check(toggles == 20, "20 on/off presses \(gap) s apart toggled \(toggles) times")
+    // Command+Caps Lock, held
+    func caps(_ d: Bool, _ t: Double) -> HotkeyAction? { k.handle(.capsKey(isDown: d), at: t).action }
+    func mods(_ m: Mods, _ t: Double) -> HotkeyAction? { k.handle(.flagsChanged(keyCode: 55, mods: m), at: t).action }
+    check(caps(true, 12) == nil && caps(false, 12.1) == nil, "caps lock alone does nothing")
+    check(mods(.cmd, 13) == nil && caps(true, 13.1) == .showDetails, "command+caps lock shows")
+    _ = k.handle(.capsLockChanged, at: 13.2); _ = k.handle(.capsLockChanged, at: 13.23)
+    check(caps(false, 20) == .hideDetails, "stays until caps lock is let go, however long")
+    check(mods([], 20.1) == nil, "letting go of command afterwards does nothing more")
+    check(mods(.cmd, 21) == nil && caps(true, 21.1) == .showDetails && mods([], 21.5) == .hideDetails, "letting go of command hides too")
+    check(caps(false, 21.6) == nil, "letting go of caps lock afterwards does nothing more")
+    check(caps(true, 22) == nil && mods(.cmd, 22.1) == nil && caps(false, 22.2) == nil && mods([], 22.3) == nil, "caps lock first doesn't show")
+    check(mods(.cmd, 23) == nil && mods(cs, 23.1) == .prepare && caps(true, 23.2) == nil && caps(false, 23.3) == nil && mods([], 23.4) == nil,
+          "command+shift+caps lock does nothing")
+    // Hammering caps lock while command stays down: every press shows, every release hides.
+    _ = mods(.cmd, 24)
+    var shown = 0, hidden = 0
+    for n in 0..<50 {
+        let t = 24.1 + Double(n) * 0.06
+        if caps(true, t) == .showDetails { shown += 1 }
+        if caps(false, t + 0.03) == .hideDetails { hidden += 1 }
     }
+    check(shown == 50 && hidden == 50, "50 fast presses: shown \(shown), hidden \(hidden)")
+    check(mods([], 30) == nil && tap(31) == .toggleAnswer, "the answer shortcut still works afterwards")
     // The old shortcuts are free again.
     check(down(49, .ctrl, 500).action == nil && !down(49, .ctrl, 500).swallow, "control+space passes through")
 }

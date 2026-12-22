@@ -7,7 +7,7 @@ select all, fill in the blank or short answer) and Chamo gets the answer from Cl
 |---|---|
 | ⇧ ⌘ S | New question (always starts hidden). Replaces Save As in other apps while Chamo runs |
 | ⌘ ⇧ (tap both) | Reveal or hide the answer |
-| ⌘ Caps Lock | Open or close the dropdown: the explanation, plus the answer itself for written questions. Caps Lock is switched back off right away |
+| ⌘ Caps Lock (hold both) | Shows the dropdown while held: the explanation, plus the answer itself for written questions. Let go of either key to hide it |
 
 | Icon | Meaning |
 |---|---|
@@ -16,7 +16,7 @@ select all, fill in the blank or short answer) and Chamo gets the answer from Cl
 | Eye with a dot | Answer ready, hidden |
 | 1 to 9 | The answer. A = 1, B = 2, and so on. Options without labels are counted from the first |
 | Numbers taking turns | Several correct answers ("select all that apply"), in order. The empty tile marks the start of the next round |
-| Lines of text | The answer is written; read it with ⌘ Caps Lock |
+| Lines of text | The answer is written; hold ⌘ Caps Lock to read it |
 | Eye with ! | No answer; open the menu to see why |
 
 The menu also has the model choice (Sonnet by default; Haiku uses less of your plan but makes more mistakes), the last image that
@@ -24,8 +24,8 @@ was sent, and the timing of the last answer. "Select all that apply" is detected
 
 The whole question has to be visible in the window. If a big table pushes it off screen, zoom out with ⌘ –.
 
-While Chamo runs it turns off the keyboard's Caps Lock delay (macOS ignores taps shorter than 75 ms), so quick presses
-count. Quitting puts it back; so does a restart.
+To keep the dropdown open, for example to copy from it, choose Keep Explanation Open in the menu. Pressing and letting
+go of ⌘ Caps Lock closes it.
 
 ## How it works
 1. Screenshots the front window (kept in memory only, never saved).

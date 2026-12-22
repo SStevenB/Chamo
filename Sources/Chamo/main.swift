@@ -42,6 +42,15 @@ if let i = CommandLine.arguments.firstIndex(of: "--render-dropdown"), i + 1 < Co
     exit(0)
 }
 
+// Debug: write which permissions this build has, without asking for any. Launch it with `open` so macOS checks Chamo
+// itself:  open -n build/Chamo.app --args --permissions <file>
+if let i = CommandLine.arguments.firstIndex(of: "--permissions"), i + 1 < CommandLine.arguments.count {
+    let caps = CapsKey()
+    let report = "accessibility \(Permissions.accessibility)\nscreen recording \(Permissions.screenRecording)\ncaps key allowed \(CapsKey.isAllowed), opened \(caps.start())\n"
+    try? report.write(toFile: CommandLine.arguments[i + 1], atomically: true, encoding: .utf8)
+    exit(0)
+}
+
 let delegate = AppDelegate()
 delegate.smokeTest = CommandLine.arguments.contains("--smoke-test")
 app.delegate = delegate

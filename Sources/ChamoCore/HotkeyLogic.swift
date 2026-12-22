@@ -12,7 +12,8 @@ public struct Mods: OptionSet, Hashable {
 public enum HotkeyEvent {
     case flagsChanged(keyCode: Int, mods: Mods)   // mods held after the change (Caps Lock excluded)
     case keyDown(keyCode: Int, mods: Mods, isRepeat: Bool)
-    case capsLock(isOn: Bool, mods: Mods)         // Caps Lock changed; isOn is its new state
+    case capsKey(isDown: Bool)                    // the physical Caps Lock key
+    case capsLockChanged                          // Caps Lock turned on or off
     case keyUp(keyCode: Int)
     case mouseDown
 }
@@ -21,26 +22,26 @@ public enum HotkeyAction: Equatable {
     case prepare        // Command+Shift went down: a question may follow in a moment
     case newQuestion
     case toggleAnswer
-    case toggleDetails
+    case showDetails
+    case hideDetails
 }
 
 /// Pure state machine for the shortcuts, fed from the global event tap.
 ///  - Command + Shift + S  -> .newQuestion (hidden from the app in front, so it doesn't open "Save As")
 ///  - Command + Shift pressed and released with nothing in between -> .toggleAnswer
 ///    (on release, so Command+Shift+S, Command+Shift+4 and the like don't trigger it)
-///  - Command + Caps Lock  -> .toggleDetails
+///  - Command + Caps Lock held -> .showDetails, then .hideDetails as soon as either is let go
 public final class HotkeyLogic {
     public static let sKeyCode = 1
 
-    /// Chamo switches Caps Lock back off after each press. An "off" this soon after an "on" is that, not a finger.
-    public var capsEcho = 0.09
     /// Longest time Command+Shift may be held and still count as a tap.
     public var tapWindow = 1.0
 
     private var armedAt: Double?      // Command+Shift are down, nothing else happened yet
     private var spoiled = false       // something else was pressed; wait until all modifiers are up
     private var swallowingS = false
-    private var lastCapsOn = -1_000.0
+    private var held: Mods = []
+    private var showing = false
 
     public init() {}
 
@@ -62,12 +63,30 @@ public final class HotkeyLogic {
             swallowingS = false
             return (nil, true)
 
-        case let .capsLock(isOn, mods):
+        case .capsLockChanged:
             spoiled = true
-            if isOn { lastCapsOn = t } else if t - lastCapsOn < capsEcho { return (nil, false) }
-            return (mods == .cmd ? .toggleDetails : nil, false)
+            return (nil, false)
+
+        case let .capsKey(isDown):
+            spoiled = true
+            if isDown, held == .cmd, !showing {
+                showing = true
+                return (.showDetails, false)
+            }
+            if !isDown, showing {
+                showing = false
+                return (.hideDetails, false)
+            }
+            return (nil, false)
 
         case let .flagsChanged(_, mods):
+            held = mods
+            if showing, !mods.contains(.cmd) {
+                showing = false
+                spoiled = !mods.isEmpty
+                armedAt = nil
+                return (.hideDetails, false)
+            }
             if mods.isEmpty {
                 defer { armedAt = nil; spoiled = false }
                 if let armedAt, !spoiled, t - armedAt <= tapWindow { return (.toggleAnswer, false) }

@@ -27,7 +27,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private enum Explanation { case none, loading, done(String), failed(String) }
     private var explanation = Explanation.none { didSet { refreshDropdown() } }
     private var permissionTimer: Timer?
-    private var terminateSignal: DispatchSourceSignal?
 
     private var model: String {
         get { UserDefaults.standard.string(forKey: "model") ?? ClaudeRunner.defaultModel }
@@ -50,26 +49,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .prepare: Capture.prefetch()
             case .newQuestion: self?.newQuestion()
             case .toggleAnswer: self?.toggleAnswer()
-            case .toggleDetails: self?.toggleDetails()
+            case .showDetails: self?.showDetails()
+            case .hideDetails: self?.dropdown.orderOut(nil)
             }
         }
 
         // Load Vision's text model and start the Claude processes now, not on your first question.
         DispatchQueue.global(qos: .utility).async { OCR.warmUp() }
         runner.prewarm(system: Prompts.system, model: model)
-        CapsLockDelay.turnOff()
-        // Quit properly when asked to by a signal too, so the Caps Lock delay is put back.
-        signal(SIGTERM, SIG_IGN)
-        terminateSignal = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-        terminateSignal?.setEventHandler { NSApp.terminate(nil) }
-        terminateSignal?.resume()
         if !smokeTest { startPermissionFlow() }
     }
 
-    func applicationWillTerminate(_ note: Notification) {
-        CapsLockDelay.restore()
-        runner.shutdown()
-    }
+    func applicationWillTerminate(_ note: Notification) { runner.shutdown() }
 
     private func updateIcon() {
         let icon: StatusIcon
@@ -168,9 +159,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Dropdown
 
-    /// Command+Caps Lock: the answer and explanation, hanging from the icon where the menu would be.
-    private func toggleDetails() {
-        if dropdown.isVisible { dropdown.orderOut(nil); return }
+    /// While Command+Caps Lock are held: the answer and explanation, hanging from the icon where the menu would be.
+    /// The explanation keeps loading if you let go early, so it's there next time.
+    private func showDetails() {
         if case .answered = state {
             switch explanation {
             case .none, .failed: explain()
@@ -238,7 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         item("New Question   ⇧ ⌘ S", #selector(menuNewQuestion))
         item("\(revealed ? "Hide" : "Reveal") Answer   ⌘ ⇧", #selector(menuToggle), enabled: answered)
-        item("\(dropdown.isVisible ? "Hide" : "Show") Explanation   ⌘ Caps Lock", #selector(menuDetails), enabled: answered)
+        item("Keep Explanation Open   (or hold ⌘ Caps Lock)", #selector(menuDetails), enabled: answered)
         menu.addItem(.separator())
 
         let sub = NSMenu()
@@ -266,7 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Let the menu close first.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.newQuestion() }
     }
-    @objc private func menuDetails() { toggleDetails() }
+    @objc private func menuDetails() { DispatchQueue.main.async { self.showDetails() } }
     @objc private func menuToggle() { toggleAnswer() }
     @objc private func pickModel(_ sender: NSMenuItem) { model = sender.representedObject as? String ?? ClaudeRunner.defaultModel }
     @objc private func openAX() { Permissions.requestAccessibility(); Permissions.openAccessibilitySettings() }

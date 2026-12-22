@@ -8,14 +8,21 @@ import ChamoCore
 final class HotkeyMonitor {
     var onAction: ((HotkeyAction) -> Void)?
     private let logic = HotkeyLogic()
+    private let capsKey = CapsKey()
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
 
-    var isRunning: Bool { tap != nil }
+    var isRunning: Bool { tap != nil && capsKey.isRunning }
 
     @discardableResult
     func start() -> Bool {
-        guard tap == nil else { return true }
+        capsKey.onChange = { [weak self] down in
+            guard let self else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            if let action = self.logic.handle(.capsKey(isDown: down), at: now).action { self.onAction?(action) }
+        }
+        capsKey.start()
+        guard tap == nil else { return capsKey.isRunning }
         let types: [CGEventType] = [.flagsChanged, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown]
         let mask = types.reduce(CGEventMask(0)) { $0 | (1 << CGEventMask($1.rawValue)) }
         let refcon = Unmanaged.passUnretained(self).toOpaque()
@@ -33,7 +40,7 @@ final class HotkeyMonitor {
         source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
-        return true
+        return capsKey.isRunning
     }
 
     /// Returns true if the event should be swallowed.
@@ -51,7 +58,12 @@ final class HotkeyMonitor {
 
         let input: HotkeyEvent
         switch type {
-        case .flagsChanged where code == CapsLock.keyCode: input = .capsLock(isOn: event.flags.contains(.maskAlphaShift), mods: mods)
+        case .flagsChanged where code == CapsLock.keyCode:
+            input = .capsLockChanged
+            // Holding Command+Caps Lock also turned Caps Lock on; switch it back off.
+            if mods == .cmd, event.flags.contains(.maskAlphaShift) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { CapsLock.turnOff() }
+            }
         case .flagsChanged: input = .flagsChanged(keyCode: code, mods: mods)
         case .keyDown: input = .keyDown(keyCode: code, mods: mods, isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0)
         case .keyUp: input = .keyUp(keyCode: code)
@@ -59,10 +71,6 @@ final class HotkeyMonitor {
         }
         let (action, swallow) = logic.handle(input, at: ProcessInfo.processInfo.systemUptime)
         if let action {
-            if action == .toggleDetails {
-                // The Caps Lock press toggled it; switch it back off.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { CapsLock.turnOff() }
-            }
             DispatchQueue.main.async { self.onAction?(action) }
         }
         return swallow
