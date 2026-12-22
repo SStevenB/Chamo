@@ -9,7 +9,7 @@ public enum Prompts {
     If several questions are visible, answer the one nearest the middle of the image. \
     When there are several pictures, they all belong to ONE question, in the order they were taken: some may show only \
     tables or other background, and a long question may continue from one picture to the next (parts can overlap). \
-    Put them together and answer that one question; if several are visible, the one in the last picture that shows a question.
+    Put them together and answer that one question; the message says which one if several are visible.
 
     First decide which kind of question it is.
 
@@ -39,7 +39,17 @@ public enum Prompts {
 
     public static let answerMessage = "Answer the question in this image."
     public static func answerMessage(pictures: Int) -> String {
-        pictures > 1 ? "Answer the one question that these \(pictures) pictures show together." : answerMessage
+        guard pictures > 1 else { return answerMessage }
+        // Pictures hold the whole page, so neighbouring questions are often visible too. Without this, Claude tends to
+        // answer a complete neighbour instead of the question whose end is at the top of the last picture.
+        return """
+        Answer the one question that these \(pictures) pictures show together. Other questions may be visible too. Pick it like this, \
+        using the last picture that shows a question: \
+        (1) if its top shows the end of a question (options or an answer box without their question's beginning) and that \
+        question began in an earlier picture, answer THAT question, even if another complete question is visible below it. \
+        (2) Otherwise answer the first question that begins in that picture, not a later one. \
+        Use the earlier pictures for the tables, code and text it needs.
+        """
     }
     public static let retryMessage = "That reply was not in the required format. Answer again: only label=number pairs like c=3, or text: and the answer, or missing: and what is missing, or 0."
 

@@ -30,6 +30,9 @@ The whole question has to be visible in the window. If it isn't, zoom out with �
 2. Press ⇧ ⌘ S for each part, up to 5: the tables, then the question. You can scroll or switch windows in between.
 3. Press ⌘ ` again to send them. With no pictures taken, this cancels instead.
 
+Scroll your question to the top for its picture. If one question runs over two pictures, Chamo answers that one; otherwise it answers
+the first question that starts in the last picture. For dropdown blanks, take one picture with the dropdown open so Claude sees the choices.
+
 If a question needs something that isn't in the picture, Chamo shows "!" and says what is missing instead of guessing.
 
 To keep the dropdown open, for example to copy from it, choose Keep Explanation Open in the menu. Pressing and letting
